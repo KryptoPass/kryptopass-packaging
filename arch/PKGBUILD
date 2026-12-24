@@ -1,0 +1,66 @@
+# Maintainer: KryptoPass <releases@kryptopass.org>
+pkgbase=kryptopass
+pkgname=(kryptopass kryptopass-krunner kryptopass-browser)
+pkgver=0.1.0
+pkgrel=1
+arch=(x86_64)
+url=https://kryptopass.org
+license=(GPL-3.0-or-later)
+makedepends=(rust libplasma cmake ninja extra-cmake-modules kdoctools pkgconf clang lld python
+  qt6-base qt6-declarative qt6-tools qt6-svg kirigami kirigami-addons
+  kcontacts akonadi-contacts kxmlgui kconfig kidletime kio kcoreaddons ki18n
+  layer-shell-qt gpgme sqlite)
+checkdepends=(desktop-file-utils appstream)
+source=(kryptopass-{desktop,core,krunner,extension}-$pkgver.tar.gz
+  kryptopass-extension-$pkgver.crx)
+noextract=(kryptopass-extension-$pkgver.crx)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP)
+options=(!lto !debug)
+
+prepare() {
+  # The Cargo files point to `../kryptopass-core`.
+  ln -sfn kryptopass-core-$pkgver kryptopass-core
+  export CARGO_HOME="${CARGO_HOME:-$srcdir/cargo-home}"
+  local manifest
+  for manifest in kryptopass-{desktop,core,krunner}-$pkgver kryptopass-extension-$pkgver/host; do
+    cargo fetch --locked --manifest-path "$manifest/Cargo.toml"
+  done
+}
+
+build() {
+  export CARGO_HOME="${CARGO_HOME:-$srcdir/cargo-home}"
+  local name common=(-G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr
+    -DKRYPTOPASS_CARGO_ARGS=--frozen -DKRYPTOPASS_CARGO_TARGET_DIR="${KP_CARGO_TARGET:-$srcdir/target}")
+  cmake -S kryptopass-desktop-$pkgver -B build-desktop "${common[@]}" \
+    -DKRYPTOPASS_CORE_DIR="$srcdir/kryptopass-core"
+  cmake -S kryptopass-krunner-$pkgver -B build-krunner "${common[@]}"
+  cmake -S kryptopass-extension-$pkgver -B build-extension "${common[@]}" \
+    -DKRYPTOPASS_EXTENSION_CRX="$srcdir/kryptopass-extension-$pkgver.crx"
+  for name in desktop krunner extension; do cmake --build build-$name; done
+}
+
+check() {
+  ctest --test-dir build-desktop --output-on-failure
+}
+
+package_kryptopass() {
+  pkgdesc="OpenPGP password manager for KDE Plasma"
+  depends=(qt6-base qt6-declarative qt6-svg kirigami kirigami-addons qqc2-desktop-style
+    kcontacts akonadi-contacts kxmlgui kconfig kidletime kio kcoreaddons ki18n
+    layer-shell-qt libplasma gnupg gpgme sqlite hicolor-icon-theme)
+  optdepends=("kryptopass-krunner: search the vault from KRunner"
+    "kryptopass-browser: fill and save logins in the browser")
+  DESTDIR="$pkgdir" cmake --install build-desktop
+}
+
+package_kryptopass-krunner() {
+  pkgdesc="Search the KryptoPass vault from KRunner"
+  depends=("kryptopass=$pkgver" krunner)
+  DESTDIR="$pkgdir" cmake --install build-krunner
+}
+
+package_kryptopass-browser() {
+  pkgdesc="KryptoPass extension for Brave, Chromium and Google Chrome"
+  depends=("kryptopass=$pkgver")
+  DESTDIR="$pkgdir" cmake --install build-extension
+}
